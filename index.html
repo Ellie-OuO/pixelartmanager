@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Art Manager V8</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --panel-bg: #ffffff;
+            --border-color: #dcdcdc;
+            --highlight-color: #007bff;
+            --danger-color: #dc3545;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: "SF Pro Display", "Microsoft JhengHei", sans-serif;
+            height: 100vh;
+            display: flex;
+            background-color: var(--bg-color);
+            overflow: hidden;
+        }
+
+        /* --- 1. 左側面板 (存檔列表) 10% --- */
+        .saved-panel {
+            width: 10%;
+            height: 100%;
+            background-color: #f8f9fa;
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 10px 5px;
+            box-sizing: border-box;
+            font-size: 12px;
+        }
+
+        .saved-header {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #ddd;
+            flex-shrink: 0; /* 防止標頭被壓縮 */
+        }
+
+        .btn-mini {
+            color: white; border: none; padding: 6px; border-radius: 4px;
+            cursor: pointer; font-size: 11px; width: 100%; margin-bottom: 2px;
+            transition: opacity 0.2s;
+        }
+        .btn-mini:hover { opacity: 0.9; }
+        .btn-summary { background-color: #17a2b8; }
+        .btn-export { background-color: #6c757d; }
+        .btn-import { background-color: #28a745; }
+
+        .saved-list {
+            flex-grow: 1; 
+            overflow-y: auto; /* 允許垂直捲動 */
+            display: flex; 
+            flex-direction: column; 
+            gap: 2px;
+            padding-bottom: 10px;
+        }
+
+        .saved-item {
+            padding: 8px 5px; 
+            background: white; 
+            border: 1px solid #eee;
+            border-radius: 4px; 
+            cursor: pointer; 
+            text-align: left; /* 改為靠左對齊，方便閱讀編號 */
+            padding-left: 8px;
+            white-space: nowrap; 
+            overflow: hidden; 
+            text-overflow: ellipsis;
+            transition: all 0.2s;
+            
+            /* --- 關鍵修正：防止項目在列表過長時被壓縮 --- */
+            flex-shrink: 0; 
+            min-height: 20px; /* 確保最小高度 */
+        }
+        .saved-item:hover { background-color: #e9ecef; border-color: #ccc; }
+        .saved-item.active {
+            border-color: var(--highlight-color); background-color: #e6f7ff;
+            font-weight: bold; box-shadow: inset 3px 0 0 var(--highlight-color);
+        }
+
+        /* --- 2. 中間面板 (畫布) 40% --- */
+        .middle-panel {
+            width: 40%; height: 100%; display: flex; flex-direction: column;
+            align-items: center; justify-content: flex-start; padding-top: 20px;
+            border-right: 1px solid var(--border-color); background-color: var(--panel-bg);
+            box-sizing: border-box; position: relative;
+        }
+
+        .controls {
+            margin-bottom: 10px; display: flex; gap: 10px; align-items: center;
+            width: 95%; justify-content: center;
+        }
+
+        .btn-main {
+            padding: 8px 16px; border: none; border-radius: 4px;
+            cursor: pointer; font-size: 14px; font-weight: bold;
+        }
+        #refresh-btn { background-color: var(--danger-color); color: white; }
+        #save-btn { background-color: var(--highlight-color); color: white; }
+
+        .theme-select {
+            padding: 6px; border-radius: 4px; border: 1px solid #ccc;
+            font-size: 13px; background-color: white; cursor: pointer;
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(14, 1fr);
+            grid-template-rows: repeat(14, 1fr);
+            gap: 1px;
+            border: 2px solid #333;
+            width: 65vh; height: 65vh; max-width: 90%;
+            cursor: crosshair;
+            background-color: #ccc; 
+        }
+
+        .grid-cell { cursor: inherit; position: relative; }
+
+        /* 主題樣式 (針對 data-color-id="" 的空格子) */
+        .grid-container.theme-white .grid-cell[data-color-id=""] { background-color: #ffffff; }
+        .grid-container.theme-white .grid-cell[data-color-id=""]::after {
+            content: ''; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); width: 3px; height: 3px;
+            background-color: #000; border-radius: 50%; opacity: 0.2; pointer-events: none;
+        }
+
+        .grid-container.theme-navy .grid-cell[data-color-id=""] { background-color: #000080; }
+        .grid-container.theme-navy .grid-cell[data-color-id=""]::after {
+            content: ''; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); width: 3px; height: 3px;
+            background-color: #fff; border-radius: 50%; opacity: 0.6; pointer-events: none;
+        }
+
+        .grid-container.theme-silver .grid-cell[data-color-id=""] { background-color: #C0C0C0; }
+        .grid-container.theme-silver .grid-cell[data-color-id=""]::after {
+            content: ''; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); width: 3px; height: 3px;
+            background-color: #000; border-radius: 50%; opacity: 0.5; pointer-events: none;
+        }
+
+        .footer-controls { margin-top: 15px; width: 90%; display: flex; justify-content: center; }
+        .status-msg { margin-top: 10px; font-size: 12px; color: #28a745; height: 15px; }
+
+        /* --- 3. 右側面板 (色票) 50% --- */
+        .right-panel {
+            width: 50%; height: 100%; padding: 10px;
+            background-color: #f9f9f9; box-sizing: border-box;
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+
+        h2.palette-title { margin: 0 0 5px 0; text-align: center; font-size: 16px; color: #333; }
+
+        .palette-container {
+            display: grid; grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(12, 1fr); gap: 4px;
+            flex-grow: 1; height: calc(100% - 30px);
+        }
+
+        .color-option {
+            display: flex; align-items: center; padding: 2px 4px;
+            border: 1px solid #eee; border-radius: 4px; background: white;
+            cursor: pointer; overflow: hidden;
+        }
+        .color-option.active {
+            border-color: var(--highlight-color); background-color: #e6f7ff;
+            box-shadow: 0 0 0 1px var(--highlight-color);
+        }
+        .color-preview { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.1); margin-right: 5px; flex-shrink: 0; }
+        .color-info { display: flex; flex-direction: column; justify-content: center; overflow: hidden; width: 100%; }
+        .color-name { font-size: 11px; font-weight: bold; white-space: nowrap; }
+        .color-count { font-size: 10px; color: #777; }
+        .color-count.has-count { color: var(--highlight-color); font-weight: bold; }
+
+        /* --- Context Menu & Modal --- */
+        #context-menu {
+            position: absolute; z-index: 1000; width: 120px; background: #fff;
+            border-radius: 5px; box-shadow: 0 2px 10px rgba(0,0,0,0.2); display: none;
+            border: 1px solid #ddd; overflow: hidden;
+        }
+        .menu-item { padding: 8px 12px; cursor: pointer; font-size: 13px; color: #333; }
+        .menu-item:hover { background-color: #f0f0f0; }
+        .menu-item.delete { color: red; }
+
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 2000;
+        }
+        .modal-content {
+            background: white; padding: 20px; border-radius: 8px; width: 400px;
+            max-height: 80vh; overflow-y: auto; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .summary-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #f9f9f9; font-size: 13px; }
+        .btn-close { margin-top: 15px; width: 100%; padding: 8px; background: #333; color: white; border: none; cursor: pointer; border-radius: 4px; }
+
+    </style>
+</head>
+<body>
+
+    <div class="saved-panel">
+        <div class="saved-header">
+            <button class="btn-mini btn-summary" onclick="showSummary()">📊 統計 Summary</button>
+            <button class="btn-mini btn-export" onclick="exportList()">📤 匯出列表 Export</button>
+            <button class="btn-mini btn-import" onclick="document.getElementById('file-input').click()">📥 匯入列表 Import</button>
+            <input type="file" id="file-input" accept=".json" style="display: none;" onchange="importList(this)">
+        </div>
+        <div style="font-size:10px; color:#888; text-align:center; margin-bottom:5px;">右鍵編輯/刪除</div>
+        <div id="saved-list" class="saved-list"></div>
+    </div>
+
+    <div class="middle-panel" onclick="hideContextMenu()">
+        <div class="controls">
+            <button id="refresh-btn" class="btn-main">🔄 清空</button>
+            <select id="theme-select" class="theme-select">
+                <option value="theme-white">底色: 白 (White)</option>
+                <option value="theme-navy">底色: 深藍 (Navy)</option>
+                <option value="theme-silver">底色: 銀灰 (Silver)</option>
+            </select>
+            <span id="current-tool-text" style="font-size:12px; color:#555;">未選擇顏色</span>
+        </div>
+        <div id="grid" class="grid-container theme-white"></div>
+        <div class="footer-controls">
+            <button id="save-btn" class="btn-main">💾 儲存 (Save to List)</button>
+        </div>
+        <div id="status-msg" class="status-msg"></div>
+    </div>
+
+    <div class="right-panel">
+        <h2 class="palette-title">顏色面板 (48 色)</h2>
+        <div id="palette" class="palette-container"></div>
+    </div>
+
+    <div id="context-menu">
+        <div class="menu-item" onclick="loadContextItem()">✏️ 載入 (Load)</div>
+        <div class="menu-item delete" onclick="deleteContextItem()">🗑️ 刪除 (Delete)</div>
+    </div>
+
+    <div id="summary-modal" class="modal-overlay">
+        <div class="modal-content">
+            <div style="font-size:18px;font-weight:bold;margin-bottom:10px;">🎨 總顏色統計 (All Saved)</div>
+            <div id="summary-body"></div>
+            <button class="btn-close" onclick="closeSummary()">關閉</button>
+        </div>
+    </div>
+
+    <script>
+        const colorData = [
+            {id: 1, name: '淡綠', hex: '#90EE90'}, {id: 2, name: '草綠', hex: '#7CFC00'}, {id: 3, name: '深綠', hex: '#006400'}, {id: 4, name: '綠色', hex: '#008000'},
+            {id: 5, name: '墨綠', hex: '#2F4F4F'}, {id: 6, name: '松石綠', hex: '#40E0D0'}, {id: 7, name: '半透明', hex: '#E0E0E0'}, {id: 8, name: '淺膚', hex: '#FFE4C4'},
+            {id: 9, name: '灰藍', hex: '#778899'}, {id: 10, name: '淺藍', hex: '#ADD8E6'}, {id: 11, name: '天藍', hex: '#87CEEB'}, {id: 12, name: '湖藍', hex: '#1E90FF'},
+            {id: 13, name: '藍色', hex: '#0000FF'}, {id: 14, name: '普藍', hex: '#00008B'}, {id: 15, name: '寶藍', hex: '#4169E1'}, {id: 16, name: '膚色紅', hex: '#F08080'},
+            {id: 17, name: '月牙白', hex: '#F5F5F5'}, {id: 18, name: '膚色粉', hex: '#FFB6C1'}, {id: 19, name: '膚色', hex: '#FFDAB9'}, {id: 20, name: '月牙黃', hex: '#FAFAD2'},
+            {id: 21, name: '橙色', hex: '#FFA500'}, {id: 22, name: '橙紅', hex: '#FF4500'}, {id: 23, name: '白色', hex: '#FFFFFF'}, {id: 24, name: '淺棕', hex: '#D2B48C'},
+            {id: 25, name: '淡紫色', hex: '#E6E6FA'}, {id: 26, name: '紫色', hex: '#800080'}, {id: 27, name: '藍紫', hex: '#6A5ACD'}, {id: 28, name: '深紫', hex: '#4B0082'},
+            {id: 29, name: '淺灰', hex: '#D3D3D3'}, {id: 30, name: '灰色', hex: '#808080'}, {id: 31, name: '黑色', hex: '#000000'}, {id: 32, name: '紫紅', hex: '#8B008B'},
+            {id: 33, name: '淡粉色', hex: '#FFC0CB'}, {id: 34, name: '粉桃', hex: '#FF69B4'}, {id: 35, name: '桃紅', hex: '#FF1493'}, {id: 36, name: '粉紅', hex: '#FFB6C1'},
+            {id: 37, name: '玫紅', hex: '#C71585'}, {id: 38, name: '亮粉', hex: '#FF00FF'}, {id: 39, name: '西瓜紅', hex: '#FC6C85'}, {id: 40, name: '棕色', hex: '#A52A2A'},
+            {id: 41, name: '深棕', hex: '#5D4037'}, {id: 42, name: '紅棕', hex: '#8B4513'}, {id: 43, name: '黃色', hex: '#FFFF00'}, {id: 44, name: '螢光黃', hex: '#CCFF00'},
+            {id: 45, name: '橙黃', hex: '#FFAE42'}, {id: 46, name: '姜黃', hex: '#DAA520'}, {id: 47, name: '大紅', hex: '#FF0000'}, {id: 48, name: '嫣紅', hex: '#DC143C'}
+        ];
+
+        let savedArtworks = [];
+        let selectedColor = null;
+        let contextTargetIndex = -1;
+        let currentEditingName = "";
+
+        const gridElement = document.getElementById('grid');
+        const paletteElement = document.getElementById('palette');
+        const savedListElement = document.getElementById('saved-list');
+        const contextMenu = document.getElementById('context-menu');
+        const statusMsg = document.getElementById('status-msg');
+        const themeSelect = document.getElementById('theme-select');
+
+        function init() {
+            initGrid();
+            initPalette();
+            loadFromLocalStorage();
+        }
+
+        themeSelect.addEventListener('change', (e) => {
+            gridElement.classList.remove('theme-white', 'theme-navy', 'theme-silver');
+            gridElement.classList.add(e.target.value);
+        });
+
+        function initGrid() {
+            gridElement.innerHTML = '';
+            for (let i = 0; i < 196; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('grid-cell');
+                cell.dataset.index = i;
+                cell.dataset.colorId = ""; 
+                
+                cell.addEventListener('mousedown', e => { if(e.button === 0) applyColor(cell); });
+                cell.addEventListener('mouseenter', e => { 
+                    if(e.buttons === 1) applyColor(cell); 
+                    else if(e.buttons === 2) resetCellColor(cell);
+                });
+                cell.addEventListener('contextmenu', e => { e.preventDefault(); resetCellColor(cell); });
+                gridElement.appendChild(cell);
+            }
+        }
+
+        function initPalette() {
+            paletteElement.innerHTML = '';
+            colorData.forEach(color => {
+                const div = document.createElement('div');
+                div.className = 'color-option';
+                div.dataset.id = color.id;
+                div.title = `${color.id}.${color.name}`;
+                div.onclick = () => selectColor(color);
+                
+                div.innerHTML = `
+                    <div class="color-preview" style="background:${color.hex}"></div>
+                    <div class="color-info">
+                        <div class="color-name">${color.id}.${color.name}</div>
+                        <div class="color-count" id="count-${color.id}">0</div>
+                    </div>
+                `;
+                paletteElement.appendChild(div);
+            });
+        }
+
+        function selectColor(color) {
+            selectedColor = color;
+            document.querySelectorAll('.color-option').forEach(el => el.classList.remove('active'));
+            document.querySelector(`.color-option[data-id="${color.id}"]`).classList.add('active');
+            document.getElementById('current-tool-text').innerText = `工具: ${color.id}.${color.name}`;
+            
+            const svg = `
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+              <circle cx="16" cy="16" r="9" fill="none" stroke="white" stroke-width="2" opacity="0.9"/>
+              <circle cx="16" cy="16" r="10" fill="none" stroke="black" stroke-width="0.5" opacity="0.5"/>
+              <circle cx="16" cy="16" r="8" fill="${color.hex}"/>
+            </svg>`;
+            gridElement.style.cursor = `url('data:image/svg+xml;base64,${btoa(svg)}') 16 16, auto`;
+        }
+
+        function applyColor(cell) {
+            if (!selectedColor) { showStatus('請先選擇顏色', 'red'); return; }
+            if (cell.dataset.colorId == selectedColor.id) return;
+            cell.style.backgroundColor = selectedColor.hex;
+            cell.dataset.colorId = selectedColor.id;
+            updateCounters();
+        }
+
+        function resetCellColor(cell) {
+            if (cell.dataset.colorId === "") return;
+            cell.style.backgroundColor = ''; 
+            cell.dataset.colorId = "";
+            updateCounters();
+        }
+
+        function getCurrentCounts() {
+            const counts = {};
+            colorData.forEach(c => counts[c.id] = 0);
+            document.querySelectorAll('.grid-cell').forEach(cell => {
+                if(cell.dataset.colorId) counts[cell.dataset.colorId]++;
+            });
+            return counts;
+        }
+
+        function updateCounters() {
+            const counts = getCurrentCounts();
+            colorData.forEach(c => {
+                const el = document.getElementById(`count-${c.id}`);
+                const val = counts[c.id];
+                el.innerText = val > 0 ? val : '0';
+                el.classList.toggle('has-count', val > 0);
+            });
+        }
+
+        document.getElementById('save-btn').addEventListener('click', () => {
+            const defaultName = currentEditingName || `Art ${savedArtworks.length + 1}`;
+            const name = prompt("請輸入作品名稱 (輸入相同名稱將覆蓋舊檔):", defaultName);
+            if(!name) return;
+
+            const gridData = [];
+            document.querySelectorAll('.grid-cell').forEach(cell => gridData.push(cell.dataset.colorId));
+
+            const newArt = {
+                name: name,
+                timestamp: new Date().toISOString(),
+                grid: gridData,
+                counts: getCurrentCounts()
+            };
+
+            const existingIndex = savedArtworks.findIndex(art => art.name === name);
+            if (existingIndex !== -1) {
+                savedArtworks[existingIndex] = newArt;
+                showStatus(`已更新作品: ${name}`);
+            } else {
+                savedArtworks.push(newArt);
+                showStatus(`已儲存新作品: ${name}`);
+            }
+
+            currentEditingName = name;
+            saveToLocalStorage();
+            renderSavedList();
+        });
+
+        function exportList() {
+            if (savedArtworks.length === 0) {
+                alert("列表是空的，沒有資料可以匯出。");
+                return;
+            }
+            const dataStr = JSON.stringify(savedArtworks, null, 2);
+            const blob = new Blob([dataStr], {type: "application/json"});
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pixel-art-list-${new Date().toISOString().slice(0,10)}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showStatus("已匯出列表檔案");
+        }
+
+        function importList(input) {
+            const file = input.files[0];
+            if(!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const json = JSON.parse(e.target.result);
+                    if(Array.isArray(json)) {
+                        if(confirm(`確定要匯入 ${json.length} 筆作品嗎？這將會覆蓋現有列表。`)) {
+                            savedArtworks = json;
+                            saveToLocalStorage();
+                            renderSavedList();
+                            showStatus(`成功匯入 ${json.length} 筆資料`);
+                        }
+                    } else {
+                        alert("檔案格式錯誤：必須是 JSON Array");
+                    }
+                } catch(err) {
+                    alert("檔案解析失敗");
+                }
+            };
+            reader.readAsText(file);
+            input.value = '';
+        }
+
+        function saveToLocalStorage() {
+            localStorage.setItem('pixelArtData', JSON.stringify(savedArtworks));
+        }
+
+        function loadFromLocalStorage() {
+            const data = localStorage.getItem('pixelArtData');
+            if(data) {
+                savedArtworks = JSON.parse(data);
+                renderSavedList();
+            }
+        }
+
+        // --- 更新列表渲染 (加入編號) ---
+        function renderSavedList() {
+            savedListElement.innerHTML = '';
+            savedArtworks.forEach((art, index) => {
+                const div = document.createElement('div');
+                div.className = 'saved-item';
+                // 變更點：加入編號 (index + 1)
+                div.innerText = `${index + 1}. ${art.name}`;
+                div.title = art.name;
+                
+                if (art.name === currentEditingName) {
+                    div.classList.add('active');
+                }
+
+                div.onclick = () => loadArtToCanvas(index);
+                div.oncontextmenu = (e) => {
+                    e.preventDefault();
+                    showContextMenu(e, index);
+                };
+                savedListElement.appendChild(div);
+            });
+        }
+
+        function loadArtToCanvas(index) {
+            const art = savedArtworks[index];
+            if(!art) return;
+            currentEditingName = art.name;
+
+            const cells = document.querySelectorAll('.grid-cell');
+            art.grid.forEach((colorId, i) => {
+                const cell = cells[i];
+                cell.dataset.colorId = colorId;
+                if(colorId) {
+                    const color = colorData.find(c => c.id == colorId);
+                    cell.style.backgroundColor = color ? color.hex : 'white';
+                } else {
+                    cell.style.backgroundColor = '';
+                }
+            });
+            updateCounters();
+            renderSavedList();
+            showStatus(`已載入: ${art.name}`);
+        }
+
+        function showContextMenu(e, index) {
+            contextTargetIndex = index;
+            contextMenu.style.display = 'block';
+            contextMenu.style.left = e.pageX + 'px';
+            contextMenu.style.top = e.pageY + 'px';
+        }
+
+        function hideContextMenu() { contextMenu.style.display = 'none'; }
+        
+        function loadContextItem() {
+            if(contextTargetIndex >= 0) loadArtToCanvas(contextTargetIndex);
+            hideContextMenu();
+        }
+
+        function deleteContextItem() {
+            if(contextTargetIndex >= 0) {
+                const name = savedArtworks[contextTargetIndex].name;
+                if(confirm(`確定刪除 "${name}" 嗎？`)) {
+                    savedArtworks.splice(contextTargetIndex, 1);
+                    if (name === currentEditingName) currentEditingName = "";
+                    saveToLocalStorage();
+                    renderSavedList();
+                    showStatus(`已刪除: ${name}`);
+                }
+            }
+            hideContextMenu();
+        }
+
+        document.addEventListener('click', (e) => {
+            if(!contextMenu.contains(e.target)) hideContextMenu();
+        });
+
+        document.getElementById('refresh-btn').onclick = () => {
+            if(confirm('確定清空畫布？')) {
+                document.querySelectorAll('.grid-cell').forEach(c => {
+                    c.style.backgroundColor = ''; 
+                    c.dataset.colorId = "";
+                });
+                updateCounters();
+                currentEditingName = ""; 
+                renderSavedList();
+                showStatus("畫布已清空");
+            }
+        };
+
+        function showStatus(msg, color = '#28a745') {
+            statusMsg.innerText = msg;
+            statusMsg.style.color = color;
+            setTimeout(() => { statusMsg.innerText = ''; }, 3000);
+        }
+
+        function showSummary() {
+            const body = document.getElementById('summary-body');
+            body.innerHTML = '';
+            const totalCounts = {};
+            colorData.forEach(c => totalCounts[c.id] = 0);
+
+            savedArtworks.forEach(art => {
+                for(let id in art.counts) totalCounts[id] += (art.counts[id] || 0);
+            });
+
+            let hasData = false;
+            colorData.forEach(c => {
+                const count = totalCounts[c.id];
+                if(count > 0) {
+                    hasData = true;
+                    const row = document.createElement('div');
+                    row.className = 'summary-row';
+                    row.innerHTML = `<span><span style="display:inline-block;width:10px;height:10px;background:${c.hex};margin-right:5px;"></span>${c.id}.${c.name}</span><strong>${count}</strong>`;
+                    body.appendChild(row);
+                }
+            });
+            if(!hasData) body.innerHTML = '<div style="text-align:center;color:#999">尚無資料</div>';
+            document.getElementById('summary-modal').style.display = 'flex';
+        }
+        function closeSummary() { document.getElementById('summary-modal').style.display = 'none'; }
+
+        init();
+    </script>
+</body>
+</html>
